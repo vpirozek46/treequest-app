@@ -1,20 +1,50 @@
-import { StatusBar } from 'expo-status-bar';
-import { StyleSheet, Text, View } from 'react-native';
+import { NavigationContainer } from '@react-navigation/native';
+import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
+import { createStackNavigator } from '@react-navigation/stack';
+import { Text } from 'react-native';
 
-export default function App() {
+import HomeScreen from './screens/HomeScreen';
+import CameraScreen from './screens/CameraScreen';
+import MapScreen from './screens/MapScreen';
+import ProfileScreen from './screens/ProfileScreen';
+import LoginScreen from './screens/LoginScreen';
+import RegisterScreen from './screens/RegisterScreen';
+import TreeDetailScreen from './screens/TreeDetailScreen';
+
+const Tab = createBottomTabNavigator();
+const Stack = createStackNavigator();
+
+function TabNavigator() {
   return (
-    <View style={styles.container}>
-      <Text>Open up App.js to start working on your app!</Text>
-      <StatusBar style="auto" />
-    </View>
+    <Tab.Navigator
+      screenOptions={{
+        tabBarActiveTintColor: '#2D6A4F',
+        tabBarInactiveTintColor: '#8888AA',
+        tabBarStyle: { backgroundColor: '#FFFFFF', borderTopColor: '#E8E8F0' },
+        headerShown: false,
+      }}
+    >
+      <Tab.Screen name="Feed" component={HomeScreen}
+        options={{ tabBarIcon: ({ color }) => <Text style={{ fontSize: 22, color }}>🌿</Text>, tabBarLabel: 'Feed' }} />
+      <Tab.Screen name="Kamera" component={CameraScreen}
+        options={{ tabBarIcon: ({ color }) => <Text style={{ fontSize: 22, color }}>📸</Text>, tabBarLabel: 'Fotit' }} />
+      <Tab.Screen name="Mapa" component={MapScreen}
+        options={{ tabBarIcon: ({ color }) => <Text style={{ fontSize: 22, color }}>🗺️</Text>, tabBarLabel: 'Mapa' }} />
+      <Tab.Screen name="Profil" component={ProfileScreen}
+        options={{ tabBarIcon: ({ color }) => <Text style={{ fontSize: 22, color }}>🧑</Text>, tabBarLabel: 'Profil' }} />
+    </Tab.Navigator>
   );
 }
 
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: '#fff',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-});
+export default function App() {
+  return (
+    <NavigationContainer>
+      <Stack.Navigator screenOptions={{ headerShown: false }}>
+        <Stack.Screen name="Login" component={LoginScreen} />
+        <Stack.Screen name="Register" component={RegisterScreen} />
+        <Stack.Screen name="Main" component={TabNavigator} />
+        <Stack.Screen name="TreeDetail" component={TreeDetailScreen} />
+      </Stack.Navigator>
+    </NavigationContainer>
+  );
+}
