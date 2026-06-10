@@ -1,48 +1,62 @@
 import { useState, useEffect } from 'react';
-import { View, Text, StyleSheet, ScrollView, Image, TouchableOpacity, Alert } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, Image, TouchableOpacity, Alert, Dimensions, ActivityIndicator } from 'react-native';
 import api from '../lib/api';
 import useStore from '../store/useStore';
 
-const LEVELS = {
-  Sapling: { color: '#2D6A4F', bg: '#D8F3DC', emoji: '🌱' },
-  Grown: { color: '#2D6A4F', bg: '#D8F3DC', emoji: '🌳' },
-  Ancient: { color: '#B5840A', bg: '#FEF3C7', emoji: '🏛️' },
-  Legendary: { color: '#C05621', bg: '#FFF3E0', emoji: '⚔️' },
-  Mythic: { color: '#6B46C1', bg: '#F3E8FF', emoji: '✨' },
+const { width } = Dimensions.get('window');
+
+const RARITY_STYLES = {
+  Common:    { color: '#6B7280', bg: '#F3F4F6', emoji: '⚪' },
+  Uncommon:  { color: '#16A34A', bg: '#DCFCE7', emoji: '🟢' },
+  Rare:      { color: '#2563EB', bg: '#DBEAFE', emoji: '🔵' },
+  Epic:      { color: '#9333EA', bg: '#F3E8FF', emoji: '🟣' },
+  Legendary: { color: '#CA8A04', bg: '#FEF9C3', emoji: '🟡' },
 };
+
+const FANTASY_LEVELS = [
+  { level: 0, requiredPower: 0,   column: 'fantasy_img_0' },
+  { level: 1, requiredPower: 20,  column: 'fantasy_img_20' },
+  { level: 2, requiredPower: 40,  column: 'fantasy_img_40' },
+  { level: 3, requiredPower: 60,  column: 'fantasy_img_60' },
+  { level: 4, requiredPower: 80,  column: 'fantasy_img_80' },
+  { level: 5, requiredPower: 100, column: 'fantasy_img_100' },
+];
 
 export default function TreeDetailScreen({ route, navigation }) {
   const { treeId } = route.params;
   const [tree, setTree] = useState(null);
   const [tank, setTank] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [generating, setGenerating] = useState(false);
+  const [collecting, setCollecting] = useState(false);
+  const [currentFantasyIdx, setCurrentFantasyIdx] = useState(0);
   const user = useStore(state => state.user);
 
-  useEffect(() => {
-    const fetchData = async () => {
-      try {
-        const [treeRes, tankRes] = await Promise.all([
-          api.get(`/trees/${treeId}`),
-          api.get(`/tank/status?user_id=${user?.id}`),
-        ]);
-        setTree(treeRes.data);
-        setTank(tankRes.data);
-      } catch (err) {
-        Alert.alert('Chyba', 'Strom nenalezen');
-        navigation.goBack();
-      }
-      setLoading(false);
-    };
-    fetchData();
-  }, [treeId]);
+  const fetchData = async () => {
+    try {
+      const [treeRes, tankRes] = await Promise.all([
+        api.get(`/trees/${treeId}`),
+        api.get(`/tank/status?user_id=${user?.id}`),
+      ]);
+      setTree(treeRes.data);
+      setTank(tankRes.data);
+    } catch (err) {
+      Alert.alert('Chyba', 'Strom nenalezen');
+      navigation.goBack();
+    }
+    setLoading(false);
+  };
+
+  useEffect(() => { fetchData(); }, [treeId]);
 
   const handleVote = async () => {
     try {
       const { data } = await api.post('/votes/vote', { user_id: user?.id, tree_id: treeId });
       setTree(prev => ({ ...prev, power_score: data.power_score, level: data.level, votes_count: data.votes_count }));
-      Alert.alert('⚡ Hlasováno!', `Síla stromu: ${data.power_score}/100`);
+      const resinMsg = data.resin_earned > 0 ? `\n+${data.resin_earned} 🌿` : '';
+      Alert.alert('⚡ Hlasováno!', `Síla: ${data.power_score}/100${resinMsg}`);
     } catch (err) {
-      Alert.alert('Chyba', 'Už jsi hlasoval nebo nastala chyba');
+      Alert.alert('Chyba', err.response?.data?.error || 'Už jsi hlasoval');
     }
   };
 
@@ -55,17 +69,56 @@ export default function TreeDetailScreen({ route, navigation }) {
       const { data } = await api.post('/votes/water', { user_id: user?.id, tree_id: treeId });
       setTree(prev => ({ ...prev, power_score: data.power_score, level: data.level, water_count: data.water_count }));
       setTank(prev => ({ ...prev, water_tank: data.tank_water }));
-      Alert.alert('💧 Zalito!', `Síla stromu: ${data.power_score}/100\nTvůj tank: ${data.tank_water}/${tank.tank_max}`);
+      const resinMsg = data.resin_earned > 0 ? `\n+${data.resin_earned} 🌿` : '';
+      Alert.alert('💧 Zalito!', `Síla: ${data.power_score}/100\nTank: ${data.tank_water}/${tank.tank_max}${resinMsg}`);
     } catch (err) {
       Alert.alert('Chyba', err.response?.data?.error || 'Nastala chyba');
     }
   };
 
-  if (loading) return <View style={styles.center}><Text>Načítám...</Text></View>;
+  const handleGenerateFantasy = async (level) => {
+    if (tree.power_score < level.requiredPower) {
+      Alert.alert('🔒 Zamčeno', `Potřebuješ alespoň ${level.requiredPower} síly`);
+      return;
+    }
+    setGenerating(true);
+    try {
+      const { data } = await api.post('/ai/fantasy-image', {
+        prompt: tree.image_prompt,
+        tree_level: level.requiredPower,
+        tree_id: treeId,
+        rarity: tree.rarity,
+      });
+      setTree(prev => ({ ...prev, [level.column]: data.image_url, fantasy_level: level.level }));
+      Alert.alert('✨ Vygenerováno!', `Level ${level.level} fantasy verze hotová`);
+    } catch (err) {
+      Alert.alert('Chyba', err.response?.data?.error || 'Generování selhalo');
+    }
+    setGenerating(false);
+  };
+
+  const handleCollectResin = async () => {
+    setCollecting(true);
+    try {
+      const { data } = await api.post(`/trees/${treeId}/collect-resin`, { user_id: user?.id });
+      setTree(prev => ({ ...prev, pending_resin: 0 }));
+      Alert.alert('🌿 Vyzvednuto!', `+${data.collected} pryskyřice`);
+    } catch (err) {
+      Alert.alert('Chyba', err.response?.data?.error || 'Není co vyzvednout');
+    }
+    setCollecting(false);
+  };
+
+  if (loading) return <View style={styles.center}><ActivityIndicator color="#2D6A4F" /></View>;
   if (!tree) return null;
 
-  const lv = LEVELS[tree.level] || LEVELS.Sapling;
+  const rs = RARITY_STYLES[tree.rarity] || RARITY_STYLES.Common;
   const hasWater = tank && tank.water_tank >= 1;
+  const isOwner = tree.user_id === user?.id;
+  const currentFantasy = FANTASY_LEVELS[currentFantasyIdx];
+  const currentImgUrl = tree[currentFantasy.column];
+  const isUnlocked = tree.power_score >= currentFantasy.requiredPower;
+  const hasImage = !!currentImgUrl;
 
   return (
     <ScrollView style={styles.container}>
@@ -73,17 +126,55 @@ export default function TreeDetailScreen({ route, navigation }) {
         <Text style={styles.backText}>← Zpět</Text>
       </TouchableOpacity>
 
-      {tree.photo_url ? (
-        <Image source={{ uri: tree.photo_url }} style={styles.img} />
-      ) : (
-        <View style={styles.imgPlaceholder}>
-          <Text style={{ fontSize: 80 }}>{lv.emoji}</Text>
+      {/* Fantasy galerie / hlavní obrázek */}
+      <View style={styles.galleryWrap}>
+        {hasImage ? (
+          <Image source={{ uri: currentImgUrl }} style={styles.img} />
+        ) : isUnlocked ? (
+          <View style={styles.imgPlaceholder}>
+            <Text style={{ fontSize: 40 }}>✨</Text>
+            <Text style={styles.unlockText}>Level {currentFantasy.level} odemčený</Text>
+            {isOwner && (
+              <TouchableOpacity style={styles.generateBtn} onPress={() => handleGenerateFantasy(currentFantasy)} disabled={generating}>
+                {generating ? <ActivityIndicator color="#fff" /> : <Text style={styles.generateBtnText}>✨ Vygenerovat</Text>}
+              </TouchableOpacity>
+            )}
+          </View>
+        ) : currentFantasyIdx === 0 && tree.photo_url ? (
+          <Image source={{ uri: tree.photo_url }} style={styles.img} />
+        ) : (
+          <View style={styles.imgPlaceholder}>
+            <Text style={{ fontSize: 60 }}>🔒</Text>
+            <Text style={styles.lockText}>Potřebuješ {currentFantasy.requiredPower} síly</Text>
+          </View>
+        )}
+
+        {/* Dots navigace */}
+        <View style={styles.dotsRow}>
+          {FANTASY_LEVELS.map((lvl, idx) => {
+            const unlocked = tree.power_score >= lvl.requiredPower;
+            const generated = !!tree[lvl.column];
+            return (
+              <TouchableOpacity key={lvl.level} style={[
+                styles.dot,
+                currentFantasyIdx === idx && styles.dotActive,
+                !unlocked && styles.dotLocked,
+              ]} onPress={() => setCurrentFantasyIdx(idx)}>
+                <Text style={styles.dotText}>{!unlocked ? '🔒' : generated ? '✨' : lvl.level}</Text>
+              </TouchableOpacity>
+            );
+          })}
         </View>
-      )}
+      </View>
 
       <View style={styles.body}>
-        <View style={[styles.chip, { backgroundColor: lv.bg }]}>
-          <Text style={[styles.chipText, { color: lv.color }]}>{lv.emoji} {tree.level} · Síla {tree.power_score}/100</Text>
+        <View style={styles.chipsRow}>
+          <View style={[styles.chip, { backgroundColor: rs.bg }]}>
+            <Text style={[styles.chipText, { color: rs.color }]}>{rs.emoji} {tree.rarity || 'Common'}</Text>
+          </View>
+          <View style={[styles.chip, { backgroundColor: '#D8F3DC' }]}>
+            <Text style={[styles.chipText, { color: '#2D6A4F' }]}>⚡ {tree.power_score}/100</Text>
+          </View>
         </View>
 
         <Text style={styles.title}>{tree.title}</Text>
@@ -105,34 +196,40 @@ export default function TreeDetailScreen({ route, navigation }) {
           </View>
         </View>
 
+        {/* Collect resin (jen pro vlastníka) */}
+        {isOwner && tree.pending_resin > 0 && (
+          <TouchableOpacity style={styles.collectBtn} onPress={handleCollectResin} disabled={collecting}>
+            {collecting ? <ActivityIndicator color="#fff" /> : <Text style={styles.collectBtnText}>🌿 Vyzvednout {Math.floor(tree.pending_resin)} pryskyřice</Text>}
+          </TouchableOpacity>
+        )}
+
         {/* Tank indikátor */}
-        {tank && (
+        {tank && !isOwner && (
           <View style={styles.tankIndicator}>
-            <Text style={styles.tankIndicatorText}>
-              💧 Tvůj tank: {tank.water_tank}/{tank.tank_max}
-            </Text>
+            <Text style={styles.tankIndicatorText}>💧 Tvůj tank: {tank.water_tank}/{tank.tank_max}</Text>
             <View style={styles.tankBarBg}>
-              <View style={[styles.tankBarFill, {
-                width: `${(tank.water_tank / tank.tank_max) * 100}%`,
-                backgroundColor: hasWater ? '#52B788' : '#FC8181'
-              }]} />
+              <View style={[styles.tankBarFill, { width: `${(tank.water_tank / tank.tank_max) * 100}%`, backgroundColor: hasWater ? '#52B788' : '#FC8181' }]} />
             </View>
           </View>
         )}
 
-        <TouchableOpacity style={styles.voteBtn} onPress={handleVote}>
-          <Text style={styles.voteBtnText}>⚡ Hlasovat</Text>
-        </TouchableOpacity>
+        {!isOwner && (
+          <>
+            <TouchableOpacity style={styles.voteBtn} onPress={handleVote}>
+              <Text style={styles.voteBtnText}>⚡ Hlasovat (+1 🌿)</Text>
+            </TouchableOpacity>
 
-        <TouchableOpacity
-          style={[styles.waterBtn, !hasWater && styles.waterBtnDisabled]}
-          onPress={handleWater}
-          disabled={!hasWater}
-        >
-          <Text style={[styles.waterBtnText, !hasWater && styles.waterBtnTextDisabled]}>
-            {hasWater ? '💧 Zalít strom' : '💧 Prázdný tank — doplň v Profilu'}
-          </Text>
-        </TouchableOpacity>
+            <TouchableOpacity
+              style={[styles.waterBtn, !hasWater && styles.waterBtnDisabled]}
+              onPress={handleWater}
+              disabled={!hasWater}
+            >
+              <Text style={[styles.waterBtnText, !hasWater && styles.waterBtnTextDisabled]}>
+                {hasWater ? '💧 Zalít strom (+2 🌿)' : '💧 Prázdný tank'}
+              </Text>
+            </TouchableOpacity>
+          </>
+        )}
 
         {tree.location_name && (
           <Text style={styles.location}>📍 {tree.location_name}</Text>
@@ -148,10 +245,22 @@ const styles = StyleSheet.create({
   backBtn: { position: 'absolute', top: 50, left: 16, zIndex: 10, backgroundColor: 'rgba(255,255,255,0.9)',
     borderRadius: 20, paddingHorizontal: 14, paddingVertical: 8 },
   backText: { fontSize: 15, color: '#2D6A4F', fontWeight: '600' },
+  galleryWrap: { position: 'relative' },
   img: { width: '100%', height: 300 },
-  imgPlaceholder: { width: '100%', height: 300, backgroundColor: '#D8F3DC', alignItems: 'center', justifyContent: 'center' },
+  imgPlaceholder: { width: '100%', height: 300, backgroundColor: '#D8F3DC', alignItems: 'center', justifyContent: 'center', padding: 20 },
+  unlockText: { fontSize: 14, color: '#2D6A4F', marginTop: 8, marginBottom: 12, fontWeight: '600' },
+  lockText: { fontSize: 13, color: '#8888AA', marginTop: 8 },
+  generateBtn: { backgroundColor: '#9333EA', borderRadius: 10, paddingHorizontal: 16, paddingVertical: 10 },
+  generateBtnText: { color: '#fff', fontSize: 14, fontWeight: '700' },
+  dotsRow: { position: 'absolute', bottom: 10, left: 0, right: 0, flexDirection: 'row', justifyContent: 'center', gap: 6 },
+  dot: { width: 28, height: 28, borderRadius: 14, backgroundColor: 'rgba(0,0,0,0.4)',
+    alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: 'rgba(255,255,255,0.3)' },
+  dotActive: { backgroundColor: '#2D6A4F', borderColor: '#fff' },
+  dotLocked: { backgroundColor: 'rgba(0,0,0,0.2)' },
+  dotText: { fontSize: 11, color: '#fff', fontWeight: '700' },
   body: { padding: 16 },
-  chip: { alignSelf: 'flex-start', borderRadius: 6, paddingHorizontal: 10, paddingVertical: 4, marginBottom: 10 },
+  chipsRow: { flexDirection: 'row', gap: 6, marginBottom: 10 },
+  chip: { borderRadius: 6, paddingHorizontal: 10, paddingVertical: 4 },
   chipText: { fontSize: 13, fontWeight: '700' },
   title: { fontSize: 24, fontWeight: '900', color: '#1A1A2E', marginBottom: 4 },
   species: { fontSize: 13, color: '#8888AA', marginBottom: 12 },
@@ -161,6 +270,8 @@ const styles = StyleSheet.create({
     alignItems: 'center', borderWidth: 1, borderColor: '#E8E8F0' },
   statNum: { fontSize: 16, fontWeight: '700', color: '#1A1A2E' },
   statLabel: { fontSize: 11, color: '#8888AA', marginTop: 2 },
+  collectBtn: { backgroundColor: '#16A34A', borderRadius: 12, padding: 14, alignItems: 'center', marginBottom: 12 },
+  collectBtnText: { color: '#fff', fontSize: 15, fontWeight: '700' },
   tankIndicator: { backgroundColor: '#F0FFF4', borderRadius: 12, padding: 12,
     marginBottom: 12, borderWidth: 1, borderColor: '#C6F6D5' },
   tankIndicatorText: { fontSize: 13, fontWeight: '600', color: '#2D6A4F', marginBottom: 6 },

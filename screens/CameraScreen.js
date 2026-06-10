@@ -6,6 +6,30 @@ import * as Location from 'expo-location';
 import api from '../lib/api';
 import useStore from '../store/useStore';
 
+const RARITY_STYLES = {
+  Common:    { color: '#6B7280', bg: '#F3F4F6', emoji: '⚪', label: 'Common' },
+  Uncommon:  { color: '#16A34A', bg: '#DCFCE7', emoji: '🟢', label: 'Uncommon' },
+  Rare:      { color: '#2563EB', bg: '#DBEAFE', emoji: '🔵', label: 'Rare' },
+  Epic:      { color: '#9333EA', bg: '#F3E8FF', emoji: '🟣', label: 'Epic' },
+  Legendary: { color: '#CA8A04', bg: '#FEF9C3', emoji: '🟡', label: 'Legendary' },
+};
+
+const LEVELS = {
+  Sapling: { color: '#2D6A4F', bg: '#D8F3DC', emoji: '🌱' },
+  Grown: { color: '#2D6A4F', bg: '#D8F3DC', emoji: '🌳' },
+  Ancient: { color: '#B5840A', bg: '#FEF3C7', emoji: '🏛️' },
+  Legendary: { color: '#C05621', bg: '#FFF3E0', emoji: '⚔️' },
+  Mythic: { color: '#6B46C1', bg: '#F3E8FF', emoji: '✨' },
+};
+
+const getLevel = (score) => {
+  if (score <= 20) return 'Sapling';
+  if (score <= 40) return 'Grown';
+  if (score <= 65) return 'Ancient';
+  if (score <= 85) return 'Legendary';
+  return 'Mythic';
+};
+
 export default function CameraScreen({ navigation }) {
   const [image, setImage] = useState(null);
   const [imageBase64, setImageBase64] = useState(null);
@@ -18,13 +42,13 @@ export default function CameraScreen({ navigation }) {
   const pickImage = async () => {
     const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (status !== 'granted') return Alert.alert('Chyba', 'Potřebujeme přístup k fotkám');
-    const result = await ImagePicker.launchImageLibraryAsync({
+    const r = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ['images'],
       allowsEditing: true, quality: 0.3, base64: true,
     });
-    if (!result.canceled) {
-      setImage(result.assets[0].uri);
-      setImageBase64(result.assets[0].base64);
+    if (!r.canceled) {
+      setImage(r.assets[0].uri);
+      setImageBase64(r.assets[0].base64);
       setResult(null);
     }
   };
@@ -32,12 +56,12 @@ export default function CameraScreen({ navigation }) {
   const takePhoto = async () => {
     const { status } = await ImagePicker.requestCameraPermissionsAsync();
     if (status !== 'granted') return Alert.alert('Chyba', 'Potřebujeme přístup ke kameře');
-    const result = await ImagePicker.launchCameraAsync({
-      allowsEditing: true, quality: 0.3, 
+    const r = await ImagePicker.launchCameraAsync({
+      allowsEditing: true, quality: 0.3,
     });
-    if (!result.canceled) {
-      setImage(result.assets[0].uri);
-      setImageBase64(result.assets[0].base64);
+    if (!r.canceled) {
+      setImage(r.assets[0].uri);
+      setImageBase64(r.assets[0].base64);
       setResult(null);
       const { status: locStatus } = await Location.requestForegroundPermissionsAsync();
       if (locStatus === 'granted') {
@@ -49,13 +73,13 @@ export default function CameraScreen({ navigation }) {
   };
 
   const resizeImage = async (imageUri) => {
-    const result = await ImageManipulator.manipulateAsync(
+    const r = await ImageManipulator.manipulateAsync(
       imageUri,
       [{ resize: { width: 800 } }],
-     { compress: 0.6, format: ImageManipulator.SaveFormat.JPEG, base64: true }
+      { compress: 0.6, format: ImageManipulator.SaveFormat.JPEG, base64: true }
     );
-    return result.base64;
-};
+    return r.base64;
+  };
 
   const analyzeTree = async () => {
     if (!image) return Alert.alert('Chyba', 'Nejdřív vyfoť strom!');
@@ -75,11 +99,11 @@ export default function CameraScreen({ navigation }) {
   };
 
   const shareTree = async () => {
-  if (!result) return;
-  setSharing(true);
-  try {
-    const resizedPhoto = await resizeImage(image);
-    await api.post('/trees', {
+    if (!result) return;
+    setSharing(true);
+    try {
+      const resizedPhoto = await resizeImage(image);
+      await api.post('/trees', {
         user_id: user?.id,
         title: result.title,
         species: result.species,
@@ -89,8 +113,9 @@ export default function CameraScreen({ navigation }) {
         photo_base64: resizedPhoto,
         power_score: result.power_score,
         image_prompt: result.image_prompt,
+        rarity: result.rarity,
       });
-      Alert.alert('🌳 Sdíleno!', '+50 XP!', [
+      Alert.alert('🌳 Sdíleno!', '+10 🌿 pryskyřice!', [
         { text: 'OK', onPress: () => { setImage(null); setImageBase64(null); setResult(null); setLocation(''); navigation.navigate('Feed'); } }
       ]);
     } catch (err) {
@@ -99,21 +124,7 @@ export default function CameraScreen({ navigation }) {
     setSharing(false);
   };
 
-  const LEVELS = {
-    Sapling: { color: '#2D6A4F', bg: '#D8F3DC', emoji: '🌱' },
-    Grown: { color: '#2D6A4F', bg: '#D8F3DC', emoji: '🌳' },
-    Ancient: { color: '#B5840A', bg: '#FEF3C7', emoji: '🏛️' },
-    Legendary: { color: '#C05621', bg: '#FFF3E0', emoji: '⚔️' },
-    Mythic: { color: '#6B46C1', bg: '#F3E8FF', emoji: '✨' },
-  };
-
-  const getLevel = (score) => {
-    if (score <= 20) return 'Sapling';
-    if (score <= 40) return 'Grown';
-    if (score <= 65) return 'Ancient';
-    if (score <= 85) return 'Legendary';
-    return 'Mythic';
-  };
+  const rarityStyle = result?.rarity ? RARITY_STYLES[result.rarity] : null;
 
   return (
     <ScrollView style={styles.container}>
@@ -145,12 +156,28 @@ export default function CameraScreen({ navigation }) {
             <View style={styles.resultBox}>
               {(() => { const lv = LEVELS[getLevel(result.power_score)]; return (
                 <>
-                  <View style={[styles.chip, { backgroundColor: lv.bg }]}>
-                    <Text style={[styles.chipText, { color: lv.color }]}>{lv.emoji} {getLevel(result.power_score)} · Síla {result.power_score}/100</Text>
+                  <View style={styles.chipsRow}>
+                    {rarityStyle && (
+                      <View style={[styles.chip, { backgroundColor: rarityStyle.bg }]}>
+                        <Text style={[styles.chipText, { color: rarityStyle.color }]}>
+                          {rarityStyle.emoji} {rarityStyle.label}
+                        </Text>
+                      </View>
+                    )}
+                    <View style={[styles.chip, { backgroundColor: lv.bg }]}>
+                      <Text style={[styles.chipText, { color: lv.color }]}>
+                        {lv.emoji} {getLevel(result.power_score)} · {result.power_score}/100
+                      </Text>
+                    </View>
                   </View>
                   <Text style={styles.resultTitle}>{result.title}</Text>
                   <Text style={styles.resultSpecies}>{result.species} · ~{result.age_estimate}</Text>
                   <Text style={styles.resultDesc}>{result.epic_description}</Text>
+                  {result.rarity_reason && (
+                    <View style={styles.rarityBox}>
+                      <Text style={styles.rarityText}>{rarityStyle?.emoji} {result.rarity_reason}</Text>
+                    </View>
+                  )}
                   <View style={styles.factBox}>
                     <Text style={styles.factText}>💡 {result.fun_fact}</Text>
                   </View>
@@ -187,11 +214,14 @@ const styles = StyleSheet.create({
   analyzeBtn: { backgroundColor: '#2D6A4F', borderRadius: 12, padding: 16, alignItems: 'center', marginTop: 8 },
   analyzeBtnText: { color: '#FFFFFF', fontSize: 16, fontWeight: '700' },
   resultBox: { backgroundColor: '#FFFFFF', borderRadius: 16, padding: 16, marginTop: 12, borderWidth: 1, borderColor: '#E8E8F0' },
-  chip: { alignSelf: 'flex-start', borderRadius: 6, paddingHorizontal: 10, paddingVertical: 4, marginBottom: 10 },
-  chipText: { fontSize: 13, fontWeight: '700' },
+  chipsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 10 },
+  chip: { borderRadius: 6, paddingHorizontal: 10, paddingVertical: 4 },
+  chipText: { fontSize: 12, fontWeight: '700' },
   resultTitle: { fontSize: 20, fontWeight: '900', color: '#1A1A2E', marginBottom: 4 },
   resultSpecies: { fontSize: 12, color: '#8888AA', marginBottom: 10 },
   resultDesc: { fontSize: 14, color: '#4A4A6A', lineHeight: 22, marginBottom: 10 },
+  rarityBox: { backgroundColor: '#F9FAFB', borderRadius: 8, padding: 10, marginBottom: 8, borderLeftWidth: 3, borderLeftColor: '#9333EA' },
+  rarityText: { fontSize: 13, color: '#4A4A6A' },
   factBox: { backgroundColor: '#FEF3C7', borderRadius: 8, padding: 10, marginBottom: 8 },
   factText: { fontSize: 13, color: '#B5840A' },
   powerReason: { fontSize: 13, color: '#2D6A4F', fontWeight: '600', marginBottom: 16 },
