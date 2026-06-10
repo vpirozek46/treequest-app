@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, Image, TextInput, ScrollView, Alert, ActivityIndicator } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
+import * as ImageManipulator from 'expo-image-manipulator';
 import * as Location from 'expo-location';
 import api from '../lib/api';
 import useStore from '../store/useStore';
@@ -19,7 +20,7 @@ export default function CameraScreen({ navigation }) {
     if (status !== 'granted') return Alert.alert('Chyba', 'Potřebujeme přístup k fotkám');
     const result = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ['images'],
-      allowsEditing: true, quality: 0.7, base64: true,
+      allowsEditing: true, quality: 0.3, base64: true,
     });
     if (!result.canceled) {
       setImage(result.assets[0].uri);
@@ -32,7 +33,7 @@ export default function CameraScreen({ navigation }) {
     const { status } = await ImagePicker.requestCameraPermissionsAsync();
     if (status !== 'granted') return Alert.alert('Chyba', 'Potřebujeme přístup ke kameře');
     const result = await ImagePicker.launchCameraAsync({
-      allowsEditing: true, quality: 0.7, base64: true,
+      allowsEditing: true, quality: 0.3, 
     });
     if (!result.canceled) {
       setImage(result.assets[0].uri);
@@ -47,12 +48,22 @@ export default function CameraScreen({ navigation }) {
     }
   };
 
+  const resizeImage = async (imageUri) => {
+    const result = await ImageManipulator.manipulateAsync(
+      imageUri,
+      [{ resize: { width: 800 } }],
+     { compress: 0.6, format: ImageManipulator.SaveFormat.JPEG, base64: true }
+    );
+    return result.base64;
+};
+
   const analyzeTree = async () => {
-    if (!imageBase64) return Alert.alert('Chyba', 'Nejdřív vyfoť strom!');
+    if (!image) return Alert.alert('Chyba', 'Nejdřív vyfoť strom!');
     setLoading(true);
     try {
+      const resized = await resizeImage(image);
       const { data } = await api.post('/ai/analyze', {
-        image_base64: imageBase64,
+        image_base64: resized,
         image_mime: 'image/jpeg',
         location,
       });
@@ -64,17 +75,18 @@ export default function CameraScreen({ navigation }) {
   };
 
   const shareTree = async () => {
-    if (!result) return;
-    setSharing(true);
-    try {
-      await api.post('/trees', {
+  if (!result) return;
+  setSharing(true);
+  try {
+    const resizedPhoto = await resizeImage(image);
+    await api.post('/trees', {
         user_id: user?.id,
         title: result.title,
         species: result.species,
         description: result.epic_description,
         age_estimate: result.age_estimate,
         location_name: location,
-        photo_base64: imageBase64,
+        photo_base64: resizedPhoto,
         power_score: result.power_score,
         image_prompt: result.image_prompt,
       });

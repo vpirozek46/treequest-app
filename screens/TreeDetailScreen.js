@@ -14,21 +14,26 @@ const LEVELS = {
 export default function TreeDetailScreen({ route, navigation }) {
   const { treeId } = route.params;
   const [tree, setTree] = useState(null);
+  const [tank, setTank] = useState(null);
   const [loading, setLoading] = useState(true);
   const user = useStore(state => state.user);
 
   useEffect(() => {
-    const fetchTree = async () => {
+    const fetchData = async () => {
       try {
-        const { data } = await api.get(`/trees/${treeId}`);
-        setTree(data);
+        const [treeRes, tankRes] = await Promise.all([
+          api.get(`/trees/${treeId}`),
+          api.get(`/tank/status?user_id=${user?.id}`),
+        ]);
+        setTree(treeRes.data);
+        setTank(tankRes.data);
       } catch (err) {
         Alert.alert('Chyba', 'Strom nenalezen');
         navigation.goBack();
       }
       setLoading(false);
     };
-    fetchTree();
+    fetchData();
   }, [treeId]);
 
   const handleVote = async () => {
@@ -42,10 +47,15 @@ export default function TreeDetailScreen({ route, navigation }) {
   };
 
   const handleWater = async () => {
+    if (!tank || tank.water_tank < 1) {
+      Alert.alert('💧 Prázdný tank!', 'Nemáš vodu. Počkej na doplnění nebo doplň v Profilu.');
+      return;
+    }
     try {
       const { data } = await api.post('/votes/water', { user_id: user?.id, tree_id: treeId });
       setTree(prev => ({ ...prev, power_score: data.power_score, level: data.level, water_count: data.water_count }));
-      Alert.alert('💧 Zalito!', `Síla stromu: ${data.power_score}/100`);
+      setTank(prev => ({ ...prev, water_tank: data.tank_water }));
+      Alert.alert('💧 Zalito!', `Síla stromu: ${data.power_score}/100\nTvůj tank: ${data.tank_water}/${tank.tank_max}`);
     } catch (err) {
       Alert.alert('Chyba', err.response?.data?.error || 'Nastala chyba');
     }
@@ -55,6 +65,7 @@ export default function TreeDetailScreen({ route, navigation }) {
   if (!tree) return null;
 
   const lv = LEVELS[tree.level] || LEVELS.Sapling;
+  const hasWater = tank && tank.water_tank >= 1;
 
   return (
     <ScrollView style={styles.container}>
@@ -94,12 +105,33 @@ export default function TreeDetailScreen({ route, navigation }) {
           </View>
         </View>
 
+        {/* Tank indikátor */}
+        {tank && (
+          <View style={styles.tankIndicator}>
+            <Text style={styles.tankIndicatorText}>
+              💧 Tvůj tank: {tank.water_tank}/{tank.tank_max}
+            </Text>
+            <View style={styles.tankBarBg}>
+              <View style={[styles.tankBarFill, {
+                width: `${(tank.water_tank / tank.tank_max) * 100}%`,
+                backgroundColor: hasWater ? '#52B788' : '#FC8181'
+              }]} />
+            </View>
+          </View>
+        )}
+
         <TouchableOpacity style={styles.voteBtn} onPress={handleVote}>
           <Text style={styles.voteBtnText}>⚡ Hlasovat</Text>
         </TouchableOpacity>
 
-        <TouchableOpacity style={styles.waterBtn} onPress={handleWater}>
-          <Text style={styles.waterBtnText}>💧 Zalít strom</Text>
+        <TouchableOpacity
+          style={[styles.waterBtn, !hasWater && styles.waterBtnDisabled]}
+          onPress={handleWater}
+          disabled={!hasWater}
+        >
+          <Text style={[styles.waterBtnText, !hasWater && styles.waterBtnTextDisabled]}>
+            {hasWater ? '💧 Zalít strom' : '💧 Prázdný tank — doplň v Profilu'}
+          </Text>
         </TouchableOpacity>
 
         {tree.location_name && (
@@ -129,10 +161,17 @@ const styles = StyleSheet.create({
     alignItems: 'center', borderWidth: 1, borderColor: '#E8E8F0' },
   statNum: { fontSize: 16, fontWeight: '700', color: '#1A1A2E' },
   statLabel: { fontSize: 11, color: '#8888AA', marginTop: 2 },
+  tankIndicator: { backgroundColor: '#F0FFF4', borderRadius: 12, padding: 12,
+    marginBottom: 12, borderWidth: 1, borderColor: '#C6F6D5' },
+  tankIndicatorText: { fontSize: 13, fontWeight: '600', color: '#2D6A4F', marginBottom: 6 },
+  tankBarBg: { height: 8, backgroundColor: '#E8E8F0', borderRadius: 4, overflow: 'hidden' },
+  tankBarFill: { height: '100%', borderRadius: 4 },
   voteBtn: { backgroundColor: '#2D6A4F', borderRadius: 12, padding: 16, alignItems: 'center', marginBottom: 10 },
   voteBtnText: { color: '#FFFFFF', fontSize: 16, fontWeight: '700' },
   waterBtn: { backgroundColor: '#EBF8FF', borderRadius: 12, padding: 16, alignItems: 'center',
     marginBottom: 16, borderWidth: 1.5, borderColor: '#BEE3F8' },
+  waterBtnDisabled: { backgroundColor: '#F7FAFC', borderColor: '#E8E8F0' },
   waterBtnText: { color: '#2B6CB0', fontSize: 16, fontWeight: '700' },
+  waterBtnTextDisabled: { color: '#8888AA' },
   location: { fontSize: 13, color: '#8888AA', textAlign: 'center' },
 });
